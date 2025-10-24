@@ -185,9 +185,11 @@ async def main():
     service = ImageScrapingService()
     
     # Set up signal handlers
+    shutdown_event = asyncio.Event()
+    
     def signal_handler(signum, frame):
         logger.info(f"Received signal {signum}, shutting down...")
-        asyncio.create_task(service.stop())
+        shutdown_event.set()
         
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
@@ -219,8 +221,25 @@ async def main():
                     max_timeout = 300  # 5 minutes timeout
                     
                     while service.running and not service.parsing_complete and timeout_counter < max_timeout:
-                        await asyncio.sleep(1)
-                        timeout_counter += 1
+                        try:
+                            # Wait for either completion or shutdown signal
+                            done, pending = await asyncio.wait([
+                                asyncio.create_task(asyncio.sleep(1)),
+                                asyncio.create_task(shutdown_event.wait())
+                            ], return_when=asyncio.FIRST_COMPLETED)
+                            
+                            # Cancel pending tasks
+                            for task in pending:
+                                task.cancel()
+                            
+                            # Check if shutdown was requested
+                            if shutdown_event.is_set():
+                                logger.info("Shutdown requested, stopping...")
+                                break
+                                
+                            timeout_counter += 1
+                        except asyncio.CancelledError:
+                            break
                     
                     if service.parsing_complete:
                         logger.info(f"Scraping completed for {url}")
@@ -246,4 +265,11 @@ async def main():
         await service.stop()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Application interrupted by user")
+    except Exception as e:
+        logger.error(f"Application error: {e}")
+    finally:
+        logger.info("Application shutdown complete")

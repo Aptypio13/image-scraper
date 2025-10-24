@@ -239,6 +239,17 @@ class ImageScraper:
         """Download image from URL with retry logic and anti-bot measures"""
         import random
         
+        # Add timeout to prevent infinite retries
+        try:
+            return await asyncio.wait_for(self._download_image_with_retries(image_url), timeout=60)
+        except asyncio.TimeoutError:
+            logger.warning(f"Timeout downloading image: {image_url}")
+            return None, None
+    
+    async def _download_image_with_retries(self, image_url: str) -> tuple[Optional[bytes], Optional[str]]:
+        """Download image with retry logic"""
+        import random
+        
         # Try multiple approaches for downloading images
         for attempt in range(config.scraping.max_retries):
             try:
